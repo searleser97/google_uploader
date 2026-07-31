@@ -427,6 +427,22 @@ func getClient(ctx context.Context, config *oauth2.Config) *http.Client {
 	if err != nil {
 		token = getTokenFromWeb(config)
 		saveToken(tokenFile, token)
+		return config.Client(ctx, token)
+	}
+
+	// If the token is expired, try to refresh it
+	if !token.Valid() {
+		fmt.Println("Token expired, attempting to refresh...")
+		tokenSource := config.TokenSource(ctx, token)
+		newToken, err := tokenSource.Token()
+		if err != nil {
+			fmt.Printf("Token refresh failed: %v\nRe-authenticating...\n", err)
+			token = getTokenFromWeb(config)
+		} else {
+			fmt.Println("Token refreshed successfully.")
+			token = newToken
+		}
+		saveToken(tokenFile, token)
 	}
 
 	return config.Client(ctx, token)
