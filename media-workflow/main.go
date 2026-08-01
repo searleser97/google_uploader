@@ -8,6 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/searleser97/media_workflow_tools/internal/exif"
+	"github.com/searleser97/media_workflow_tools/internal/fileutil"
+	"github.com/searleser97/media_workflow_tools/internal/picksession"
+	"github.com/searleser97/media_workflow_tools/internal/runmanifest"
 )
 
 func main() {
@@ -17,6 +22,7 @@ func main() {
 	skipCopy := flag.Bool("skip-copy", false, "Skip the copy-missing-files step")
 	skipOrganize := flag.Bool("skip-organize", false, "Skip the organize-by-date step")
 	skipUpload := flag.Bool("skip-upload", false, "Skip the google-uploader step")
+	skipPickSession := flag.Bool("skip-pick-session", false, "Do not create a pick-images session for files handled by this run")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: media-workflow [options] <origin1> [origin2 ...] <target>
 
@@ -24,6 +30,10 @@ Runs the full media workflow pipeline:
   1. copy-missing-files  — copy new files from origin(s) to target
   2. organize-by-date    — sort files in target into YYYY_MM_DD folders
   3. google-uploader     — upload organized folders to Google Photos/YouTube
+
+After organization, creates a pick-images session containing exactly the
+new images handled by this run. Sessions are stored under:
+  <target>/.media-workflow/sessions/
 
 Arguments:
   origin(s)   Source folder(s) to copy from (e.g., SD card mount)
@@ -65,6 +75,15 @@ Options:
 	}
 
 	selfDir := filepath.Dir(selfPath())
+	workflowDir := filepath.Join(target, ".media-workflow")
+	runDir := filepath.Join(workflowDir, "runs")
+	if err := os.MkdirAll(runDir, 0755); err != nil {
+		log.Fatalf("Error creating workflow state directory: %v", err)
+	}
+	copiedManifest := filepath.Join(runDir, fmt.Sprintf("run-%d-copied.json", os.Getpid()))
+	organizedManifest := filepath.Join(runDir, fmt.Sprintf("run-%d-organized.json", os.Getpid()))
+	defer os.Remove(copiedManifest)
+	defer os.Remove(organizedManifest)
 
 	// Step 1: copy-missing-files
 	if !*skipCopy {
@@ -75,6 +94,7 @@ Options:
 		if *imagesOnly {
 			copyArgs = append(copyArgs, "--images-only")
 		}
+		copyArgs = append(copyArgs, "--manifest", copiedManifest)
 		copyArgs = append(copyArgs, origins...)
 		copyArgs = append(copyArgs, target)
 
@@ -95,10 +115,48 @@ Options:
 		missingDir := filepath.Join(target, "MISSING_FROM_ORIGIN")
 		if _, err := os.Stat(missingDir); os.IsNotExist(err) {
 			fmt.Println("No MISSING_FROM_ORIGIN folder found, skipping.")
-		} else if err := runTool(selfDir, "organize-by-date", missingDir, target); err != nil {
-			log.Fatalf("organize-by-date failed: %v", err)
+			if err := runmanifest.Write(organizedManifest, runmanifest.Organized{Images: []picksession.Candidate{}}); err != nil {
+				log.Fatalf("Error writing empty organized manifest: %v", err)
+			}
+		} else {
+			organizeArgs := []string{"--output-manifest", organizedManifest}
+			organizeArgs = append(organizeArgs, missingDir, target)
+			if err := runTool(selfDir, "organize-by-date", organizeArgs...); err != nil {
+				log.Fatalf("organize-by-date failed: %v", err)
+			}
 		}
 		fmt.Println()
+	}
+
+	if !*skipPickSession {
+		var candidates []picksession.Candidate
+		switch {
+		case !*skipOrganize:
+			manifest, err := runmanifest.LoadOrganized(organizedManifest)
+			if err != nil && !os.IsNotExist(err) {
+				log.Fatalf("Error reading organized manifest: %v", err)
+			}
+			candidates = manifest.Images
+		case !*skipCopy:
+			manifest, err := runmanifest.LoadCopied(copiedManifest)
+			if err != nil {
+				log.Fatalf("Error reading copy manifest: %v", err)
+			}
+			candidates = candidatesFromPaths(manifest.Paths)
+		}
+
+		if len(candidates) > 0 {
+			session := picksession.New(candidates, nil)
+			sessionDir := filepath.Join(workflowDir, "sessions")
+			sessionPath, err := picksession.WriteGenerated(sessionDir, session)
+			if err != nil {
+				log.Fatalf("Error creating pick-images session: %v", err)
+			}
+			fmt.Printf("Picker session created: %s\n\n", sessionPath)
+		} else {
+			fmt.Println("No newly handled images for a picker session.")
+			fmt.Println()
+		}
 	}
 
 	// Step 3: google-uploader
@@ -160,6 +218,25 @@ func runTool(selfDir, name string, args ...string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+func candidatesFromPaths(paths []string) []picksession.Candidate {
+	candidates := make([]picksession.Candidate, 0, len(paths))
+	for _, path := range paths {
+		if !fileutil.IsImageFile(path) {
+			continue
+		}
+		capturedAt, err := exif.GetCreationDate(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: skipping picker session entry %s: %v\n", path, err)
+			continue
+		}
+		candidates = append(candidates, picksession.Candidate{
+			Path:       path,
+			CapturedAt: capturedAt,
+		})
+	}
+	return candidates
 }
 
 func getDateFolders(dir string) ([]string, error) {

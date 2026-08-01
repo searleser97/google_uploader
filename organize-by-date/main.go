@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -14,26 +15,33 @@ import (
 
 	"github.com/searleser97/media_workflow_tools/internal/exif"
 	"github.com/searleser97/media_workflow_tools/internal/fileutil"
+	"github.com/searleser97/media_workflow_tools/internal/picksession"
 	"github.com/searleser97/media_workflow_tools/internal/progress"
+	"github.com/searleser97/media_workflow_tools/internal/runmanifest"
 	"github.com/searleser97/media_workflow_tools/internal/tracker"
 )
 
 var dateFolderPattern = regexp.MustCompile(`^\d{4}_\d{2}_\d{2}$`)
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: organize-by-date <source-folder> [destination-folder]\n")
+	inputManifest := flag.String("input-manifest", "", "Only include paths from this copy manifest in the organized output manifest")
+	outputManifest := flag.String("output-manifest", "", "Write final organized image paths and capture times")
+	flag.Parse()
+
+	args := flag.Args()
+	if len(args) < 1 {
+		fmt.Fprintf(os.Stderr, "Usage: organize-by-date [options] <source-folder> [destination-folder]\n")
 		os.Exit(1)
 	}
 
-	folder, err := filepath.Abs(os.Args[1])
+	folder, err := filepath.Abs(args[0])
 	if err != nil {
 		log.Fatalf("Error resolving source path: %v", err)
 	}
 
 	destFolder := folder
-	if len(os.Args) >= 3 {
-		destFolder, err = filepath.Abs(os.Args[2])
+	if len(args) >= 2 {
+		destFolder, err = filepath.Abs(args[1])
 		if err != nil {
 			log.Fatalf("Error resolving destination path: %v", err)
 		}
@@ -46,6 +54,21 @@ func main() {
 
 	if err := os.MkdirAll(destFolder, 0755); err != nil {
 		log.Fatalf("Error creating destination folder: %v", err)
+	}
+
+	var trackedSources map[string]bool
+	if *inputManifest != "" {
+		manifest, err := runmanifest.LoadCopied(*inputManifest)
+		if err != nil {
+			log.Fatalf("Error reading copy manifest: %v", err)
+		}
+		trackedSources = make(map[string]bool, len(manifest.Paths))
+		for _, path := range manifest.Paths {
+			absolute, err := filepath.Abs(path)
+			if err == nil {
+				trackedSources[absolute] = true
+			}
+		}
 	}
 
 	// Collect files (skip date-named folders and dest folder)
@@ -73,6 +96,36 @@ func main() {
 
 	plan := make(map[string][]fileEntry)
 	var unknownFiles []string
+	var organizedImages []picksession.Candidate
+	writeOutputManifest := func() {
+		if *outputManifest == "" {
+			return
+		}
+		if err := runmanifest.Write(*outputManifest, runmanifest.Organized{Images: organizedImages}); err != nil {
+			log.Fatalf("Error writing organized manifest: %v", err)
+		}
+	}
+
+	recordOrganizedImage := func(sourcePath, destinationPath, dateStr string) {
+		if trackedSources != nil && !trackedSources[sourcePath] {
+			return
+		}
+		if !fileutil.IsImageFile(destinationPath) {
+			return
+		}
+		capturedAt, err := exif.ParseDateString(dateStr)
+		if err != nil {
+			capturedAt, err = exif.GetCreationDate(destinationPath)
+			if err != nil {
+				log.Printf("Warning: could not determine capture time for picker session entry %s: %v", destinationPath, err)
+				return
+			}
+		}
+		organizedImages = append(organizedImages, picksession.Candidate{
+			Path:       destinationPath,
+			CapturedAt: capturedAt,
+		})
+	}
 
 	bar := progress.NewBar(30)
 	for i, f := range files {
@@ -138,6 +191,7 @@ func main() {
 	if len(sortedDates) == 0 {
 		fmt.Println("Nothing to organize.")
 		os.Remove(cacheFile)
+		writeOutputManifest()
 		return
 	}
 
@@ -149,6 +203,7 @@ func main() {
 	if answer != "y" {
 		fmt.Println("Skipped.")
 		os.Remove(cacheFile)
+		writeOutputManifest()
 		return
 	}
 
@@ -212,6 +267,7 @@ func main() {
 				if rmErr := os.Remove(entry.filePath); rmErr != nil {
 					log.Printf("Warning: could not remove duplicate source %s: %v", entry.filePath, rmErr)
 				}
+				foldersWithNewFiles[date] = true
 				moved++
 				continue
 			}
@@ -233,6 +289,7 @@ func main() {
 				}
 			}
 
+			recordOrganizedImage(entry.filePath, destPath, entry.dateStr)
 			foldersWithNewFiles[date] = true
 			moved++
 			bar.Print(moved, total)
@@ -277,6 +334,7 @@ func main() {
 	removeEmptyDirs(folder, protectedDirs)
 
 	os.Remove(cacheFile)
+	writeOutputManifest()
 }
 
 func getCachedDate(filePath string, cache map[string]string) string {

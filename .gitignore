@@ -1,4 +1,5 @@
 # Binaries (only at root, not the source directories)
+/bin/
 /google_uploader
 /copy-missing-files-bin
 /organize-by-date-bin

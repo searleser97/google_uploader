@@ -13,15 +13,17 @@ import (
 	"github.com/searleser97/media_workflow_tools/internal/exif"
 	"github.com/searleser97/media_workflow_tools/internal/fileutil"
 	"github.com/searleser97/media_workflow_tools/internal/progress"
+	"github.com/searleser97/media_workflow_tools/internal/runmanifest"
 )
 
 func main() {
 	imagesOnly := flag.Bool("images-only", false, "Only process image files")
+	manifestPath := flag.String("manifest", "", "Write successfully copied paths to a workflow manifest")
 	flag.Parse()
 
 	args := flag.Args()
 	if len(args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: copy-missing-files [--images-only] <origin_folder1> [origin_folder2 ...] <target_folder>\n")
+		fmt.Fprintf(os.Stderr, "Usage: copy-missing-files [--images-only] [--manifest <file>] <origin_folder1> [origin_folder2 ...] <target_folder>\n")
 		os.Exit(1)
 	}
 
@@ -130,6 +132,7 @@ func main() {
 	}
 
 	if len(missing) == 0 {
+		writeManifest(*manifestPath, nil)
 		return
 	}
 
@@ -140,6 +143,7 @@ func main() {
 	answer = strings.TrimSpace(strings.ToLower(answer))
 	if answer != "y" {
 		fmt.Println("Skipped.")
+		writeManifest(*manifestPath, nil)
 		return
 	}
 
@@ -159,6 +163,7 @@ func main() {
 	bar := progress.NewBar(30)
 	total := len(missing)
 	copied := 0
+	var copiedPaths []string
 
 	for i, f := range missing {
 		baseName := filepath.Base(f)
@@ -176,15 +181,30 @@ func main() {
 		}
 		usedNames[strings.ToLower(destName)] = true
 
-		if err := copyFile(f, filepath.Join(destDir, destName)); err != nil {
+		destPath := filepath.Join(destDir, destName)
+		if err := copyFile(f, destPath); err != nil {
 			log.Printf("Error copying %s: %v", f, err)
 			continue
 		}
 		copied++
+		copiedPaths = append(copiedPaths, destPath)
 		bar.Print(i+1, total)
 	}
 	bar.Finish()
 	fmt.Printf("\nCopied %d file(s) to %s\n", copied, destDir)
+	writeManifest(*manifestPath, copiedPaths)
+}
+
+func writeManifest(path string, paths []string) {
+	if path == "" {
+		return
+	}
+	if paths == nil {
+		paths = []string{}
+	}
+	if err := runmanifest.Write(path, runmanifest.Copied{Paths: paths}); err != nil {
+		log.Fatalf("Error writing copy manifest: %v", err)
+	}
 }
 
 func copyFile(src, dst string) error {

@@ -1,6 +1,70 @@
-# Google Uploader
+# Media Workflow Tools
 
-A command-line tool written in Go that automatically uploads media from one or more folders to Google services — photos go to Google Photos (with albums) and videos go to YouTube (with playlists). Includes robust error handling and resume capability.
+Go command-line tools for importing, organizing, selecting, converting, and uploading photos and videos.
+
+## Commands
+
+| Command | Purpose |
+|---------|---------|
+| `media-workflow` | Copy, organize, create an image-picker session, and upload media |
+| `copy-missing-files` | Copy files that are not already present in the media library |
+| `organize-by-date` | Move media into `YYYY_MM_DD` folders |
+| `pick-images` | Interactively select images in WezTerm |
+| `images-to-video` | Create an MP4 from selected images |
+| `google-uploader` | Upload photos to Google Photos and videos to YouTube |
+
+## Build and install
+
+```bash
+make build                 # writes binaries to ./bin
+make install               # installs binaries to ~/.local/bin
+make test
+```
+
+Image selection and video generation require:
+
+```bash
+brew install ffmpeg exiftool libraw
+```
+
+`pick-images` displays inline images using WezTerm's iTerm2 image protocol.
+
+## Typical workflow
+
+```bash
+media-workflow --images-only /path/to/sd-card /path/to/media-library
+```
+
+Each successful run creates a picker session containing only the images copied and organized by that execution:
+
+```text
+<media-library>/.media-workflow/sessions/
+  pick-20260310T081530--20260322T194205.json
+```
+
+Open that session and deselect unwanted images:
+
+```bash
+pick-images -o /path/to/session.json
+```
+
+Then generate a three-minute video from the remaining favorites:
+
+```bash
+images-to-video /path/to/session.json --total-duration 3m --lq -o video.mp4
+```
+
+Manual picker sessions accept one or more folders. They scan once and persist an explicit image list:
+
+```bash
+pick-images /photos/2026_03_10 /photos/2026_03_11 -o trip.json --select-all
+pick-images -o trip.json                 # resume without rescanning
+pick-images -o trip.json --refresh       # intentionally add newly discovered files
+```
+
+Legacy folder-based picker sessions are migrated automatically.
+
+## Google uploader features
 
 ## Features
 
@@ -58,9 +122,9 @@ cd /Users/sergiosanc/dev/yt_uploader_tool
 go mod download
 ```
 
-3. Build the application:
+3. Build all commands:
 ```bash
-go build -o google_uploader
+make build
 ```
 
 ## Usage
@@ -70,7 +134,7 @@ go build -o google_uploader
 On first run, you'll need to authorize the application:
 
 ```bash
-./google_uploader /path/to/your/videos
+google-uploader /path/to/your/videos
 ```
 
 The application will:
@@ -83,24 +147,20 @@ The application will:
 
 Upload all videos from a single folder:
 ```bash
-./google_uploader /path/to/your/videos
+google-uploader /path/to/your/videos
 ```
 
 Upload videos from multiple folders (each folder gets its own playlist):
 ```bash
-./google_uploader /path/to/folder1 /path/to/folder2 /path/to/folder3
+google-uploader /path/to/folder1 /path/to/folder2 /path/to/folder3
 ```
 
-### Resume Interrupted Upload
+### Resume interrupted uploads
 
-If an upload is interrupted, resume from where it left off:
-```bash
-./google_uploader -resume
-```
+Run the command again with the same folders. Per-folder trackers skip files that were already uploaded:
 
-You can also add new folders while resuming:
 ```bash
-./google_uploader -resume /path/to/new/folder
+google-uploader /path/to/folder1 /path/to/folder2
 ```
 
 ## Configuration
