@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -33,12 +34,61 @@ const (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: google-uploader /path/to/folder1 [/path/to/folder2 ...]\n")
+	from := flag.String("from", "", "Start date folder inclusive, e.g. 2026_07_23 (requires a root directory argument)")
+	to := flag.String("to", "", "End date folder inclusive (optional, defaults to no upper bound)")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, `Usage: google-uploader [options] <folder1> [folder2 ...]
+       google-uploader -from <YYYY_MM_DD> [-to <YYYY_MM_DD>] <root-dir>
+
+Uploads photos to Google Photos and videos to YouTube from the given folders.
+Tracks progress per-folder to prevent duplicate uploads.
+
+Options:
+`)
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+
+	args := flag.Args()
+	if len(args) == 0 {
+		flag.Usage()
 		os.Exit(1)
 	}
 
-	folders := os.Args[1:]
+	var folders []string
+	if *from != "" {
+		// Date range mode: single root dir + scan for date folders in range
+		if len(args) != 1 {
+			log.Fatal("Error: when using -from, provide exactly one root directory")
+		}
+		rootDir := args[0]
+		entries, err := os.ReadDir(rootDir)
+		if err != nil {
+			log.Fatalf("Error reading root directory: %v", err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if !isDateFolder(name) {
+				continue
+			}
+			if name < *from {
+				continue
+			}
+			if *to != "" && name > *to {
+				continue
+			}
+			folders = append(folders, filepath.Join(rootDir, name))
+		}
+		if len(folders) == 0 {
+			fmt.Println("No date folders found in the specified range.")
+			return
+		}
+	} else {
+		folders = args
+	}
 
 	// Resolve and validate folder paths
 	var folderPaths []string
@@ -777,4 +827,19 @@ func uploadVideo(service *youtube.Service, videoPath string) (string, error) {
 	}
 
 	return response.Id, nil
+}
+
+func isDateFolder(name string) bool {
+	return len(name) == 10 &&
+		name[4] == '_' && name[7] == '_' &&
+		isDigits(name[0:4]) && isDigits(name[5:7]) && isDigits(name[8:10])
+}
+
+func isDigits(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

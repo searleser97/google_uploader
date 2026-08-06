@@ -1,4 +1,4 @@
-COMMANDS := copy-missing-files organize-by-date google-uploader media-workflow pick-images images-to-video
+COMMANDS := copy-missing-files organize-by-date google-uploader media-workflow pick-images images-to-video yt-playlist
 BUILD_DIR ?= bin
 INSTALL_DIR ?= $(HOME)/.local/bin
 
