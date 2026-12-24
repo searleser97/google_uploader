@@ -110,6 +110,12 @@ go version
 
 > **Note**: If you previously used this tool for YouTube only, delete `token.json` and re-authorize to grant the new Google Photos scope.
 
+## Sign-in (no code to paste)
+
+On first run the tool opens your browser; sign in with Google and approve. A local loopback server receives the result and the token is saved in `~/.google_uploader/token.json` (refreshed automatically). Set `GOOGLE_UPLOADER_NO_BROWSER=1` to only print the link.
+
+The Google OAuth client comes from, in order: `GOOGLE_UPLOADER_CLIENT_JSON`, `~/.google_uploader/client_secret.json`, or the client baked into the binary with `make build CLIENT_JSON=/path/to/client_secret.json` (so end users need no Cloud setup). While the Google project is in "Testing" mode, only the test users you add (up to 100) can sign in, and YouTube API quota is shared by everyone using that client.
+
 ## Installation
 
 1. Clone or navigate to this directory:

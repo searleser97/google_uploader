@@ -17,9 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/searleser97/media_workflow_tools/internal/gauth"
 	"github.com/searleser97/media_workflow_tools/internal/tracker"
-	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/api/youtube/v3"
 )
@@ -166,11 +165,10 @@ Options:
 
 	ctx := context.Background()
 
-	config, err := getOAuthConfig()
+	httpClient, err := gauth.Client(ctx, youtube.YoutubeUploadScope, youtube.YoutubeScope, photosScope)
 	if err != nil {
-		log.Fatalf("Error loading credentials: %v", err)
+		log.Fatalf("Error signing in: %v", err)
 	}
-	httpClient := getClient(ctx, config)
 
 	fmt.Printf("\n=== Google Uploader ===\n")
 	fmt.Printf("Processing %d folder(s)\n", len(activePaths))
@@ -428,117 +426,12 @@ Options:
 
 // ── OAuth & Auth ──
 
-func configDirPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		log.Fatalf("Unable to determine home directory: %v", err)
-	}
-	return filepath.Join(home, configDir)
-}
-
-func credFilePath() string {
-	return filepath.Join(configDirPath(), "client_secret.json")
-}
-
-func tokenFilePath() string {
-	return filepath.Join(configDirPath(), "token.json")
-}
-
-func getOAuthConfig() (*oauth2.Config, error) {
-	credFile := credFilePath()
-	credentials, err := os.ReadFile(credFile)
-	if err != nil {
-		return nil, fmt.Errorf("unable to read client secret file: %v\nPlease download your OAuth2 credentials from Google Cloud Console and save as '%s'", err, credFile)
-	}
-
-	config, err := google.ConfigFromJSON(credentials,
-		youtube.YoutubeUploadScope,
-		youtube.YoutubeScope,
-		photosScope,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("unable to parse client secret file to config: %v", err)
-	}
-
-	return config, nil
-}
-
 func getYouTubeService(ctx context.Context, httpClient *http.Client) (*youtube.Service, error) {
 	service, err := youtube.NewService(ctx, option.WithHTTPClient(httpClient))
 	if err != nil {
 		return nil, fmt.Errorf("unable to create YouTube service: %v", err)
 	}
 	return service, nil
-}
-
-func getClient(ctx context.Context, config *oauth2.Config) *http.Client {
-	tokenFile := tokenFilePath()
-	token, err := tokenFromFile(tokenFile)
-	if err != nil {
-		token = getTokenFromWeb(config)
-		saveToken(tokenFile, token)
-		return config.Client(ctx, token)
-	}
-
-	// If the token is expired, try to refresh it
-	if !token.Valid() {
-		fmt.Println("Token expired, attempting to refresh...")
-		tokenSource := config.TokenSource(ctx, token)
-		newToken, err := tokenSource.Token()
-		if err != nil {
-			fmt.Printf("Token refresh failed: %v\nRe-authenticating...\n", err)
-			token = getTokenFromWeb(config)
-		} else {
-			fmt.Println("Token refreshed successfully.")
-			token = newToken
-		}
-		saveToken(tokenFile, token)
-	}
-
-	return config.Client(ctx, token)
-}
-
-func getTokenFromWeb(config *oauth2.Config) *oauth2.Token {
-	authURL := config.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
-	fmt.Printf("\nAuthorization required!\n")
-	fmt.Printf("Visit this URL to authorize the application:\n\n%s\n\n", authURL)
-	fmt.Print("Enter the authorization code: ")
-
-	var authCode string
-	if _, err := fmt.Scan(&authCode); err != nil {
-		log.Fatalf("Unable to read authorization code: %v", err)
-	}
-
-	token, err := config.Exchange(context.TODO(), authCode)
-	if err != nil {
-		log.Fatalf("Unable to retrieve token from web: %v", err)
-	}
-	return token
-}
-
-func tokenFromFile(file string) (*oauth2.Token, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	token := &oauth2.Token{}
-	err = json.NewDecoder(f).Decode(token)
-	return token, err
-}
-
-func saveToken(path string, token *oauth2.Token) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		log.Fatalf("Unable to create config directory: %v", err)
-	}
-	fmt.Printf("Saving credential file to: %s\n", path)
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		log.Fatalf("Unable to cache oauth token: %v", err)
-	}
-	defer f.Close()
-	json.NewEncoder(f).Encode(token)
 }
 
 // ── File scanning ──
