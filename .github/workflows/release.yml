@@ -1,0 +1,24 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Write OAuth client
+        run: printf '%s' "$GOOGLE_OAUTH_CLIENT_JSON" > "$RUNNER_TEMP/client.json"
+        env:
+          GOOGLE_OAUTH_CLIENT_JSON: ${{ secrets.GOOGLE_OAUTH_CLIENT_JSON }}
+      - name: Build .deb packages
+        run: packaging/build-deb.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/client.json"
+      - name: Publish release
+        run: gh release create "$GITHUB_REF_NAME" dist/*.deb --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

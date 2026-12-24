@@ -44,3 +44,4 @@ invalid_photos.txt
 
 # macOS
 .DS_Store
+/dist/

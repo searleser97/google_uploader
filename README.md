@@ -110,6 +110,17 @@ go version
 
 > **Note**: If you previously used this tool for YouTube only, delete `token.json` and re-authorize to grant the new Google Photos scope.
 
+## Install (Ubuntu / Debian)
+
+Download the `.deb` for your CPU (`amd64` or `arm64`) from the [latest release](https://github.com/searleser97/google_uploader/releases/latest) and install it:
+
+```bash
+sudo apt install ./media-workflow-tools_*_amd64.deb
+google-uploader /path/to/videos
+```
+
+Releases are built by GitHub Actions when a `v*` tag is pushed (`packaging/build-deb.sh`), with the Google OAuth client baked in from the repository secret `GOOGLE_OAUTH_CLIENT_JSON`.
+
 ## Sign-in (no code to paste)
 
 On first run the tool opens your browser; sign in with Google and approve. A local loopback server receives the result and the token is saved in `~/.google_uploader/token.json` (refreshed automatically). Set `GOOGLE_UPLOADER_NO_BROWSER=1` to only print the link.
