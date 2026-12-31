@@ -125,7 +125,7 @@ Releases are built by GitHub Actions when a `v*` tag is pushed (`packaging/build
 
 On first run the tool opens your browser; sign in with Google and approve. A local loopback server receives the result and the token is saved in `~/.google_uploader/token.json` (refreshed automatically). Set `GOOGLE_UPLOADER_NO_BROWSER=1` to only print the link.
 
-The Google OAuth client comes from, in order: `GOOGLE_UPLOADER_CLIENT_JSON`, `~/.google_uploader/client_secret.json`, or the client baked into the binary with `make build CLIENT_JSON=/path/to/client_secret.json` (so end users need no Cloud setup). While the Google project is in "Testing" mode, only the test users you add (up to 100) can sign in, and YouTube API quota is shared by everyone using that client.
+The Google OAuth client comes from, in order: `GOOGLE_UPLOADER_CLIENT_JSON`, `~/.google_uploader/client_secret.json`, or the client baked into the binary with `make build CLIENT_JSON=/path/to/client_secret.json` (so end users need no Cloud setup). The baked-in client is private to the project owner: after sign-in the program checks that the SHA-256 of the account's lowercase email is in `allowedHashesCSV` (set at build with `-ldflags "-X .../gauth.allowedHashesCSV=<hash>"`; the default is the owner's). Use your own Google project (client JSON in `~/.google_uploader/client_secret.json`) and no restriction applies. This is a guard inside the program, not a server-side lock. YouTube API quota is per Google project.
 
 ## Installation
 
